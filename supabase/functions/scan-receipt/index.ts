@@ -11,6 +11,22 @@ const GEMINI_MODELS = [
   'gemini-4-hydrogen',
 ];
 
+const ALLOWED_CATEGORIES = [
+  'food',
+  'transport',
+  'studies',
+  'housing',
+  'leisure',
+  'health',
+  'other',
+];
+
+interface RawSplit {
+  category?: unknown;
+  amount?: unknown;
+  label?: unknown;
+}
+
 async function callGeminiWithFallback(
   geminiKey: string,
   payload: Record<string, unknown>,
@@ -111,11 +127,17 @@ Rules:
 - "amount": final total paid as a positive number (look for TOTAL, NET A PAYER, MONTANT TTC, TOTAL DUE; ignore subtotal or change).
 - "currency": detect "MAD" (DH, DHS, MAD), "USD" ($, USD), or "EUR" (€, EUR). Default to "${defaultCurrency}" if unclear.
 - "date": receipt date formatted strictly as YYYY-MM-DD (default "${todayIso}" if missing/unreadable).
-- "category": one of "food", "transport", "studies", "housing", "leisure", "health", "other".
+- "category": dominant category among "food", "transport", "studies", "housing", "leisure", "health", "other".
+- "splits": group the purchased line items by category when distinct categories exist on the same receipt (for example, a hypermarket receipt like Marjane or Carrefour containing both groceries/food and electronics/household/school supplies).
+  - Each split item has:
+    - "category": one of the allowed categories.
+    - "amount": subtotal for that category (positive number). The sum of all split amounts MUST equal the final "amount" paid (distribute any global discount or rounding proportionally or into the largest group).
+    - "label": very short 1-3 word description of the items in that group (e.g., "Groceries", "Electronics", "School supplies").
+  - If all items belong to a single category, return one split matching the total.
 - Classify by semantic meaning across English, French, Arabic, and Moroccan Darija; do not rely only on exact words.
 - Health examples: medical, médical, pharmacie, médecin, doctor, hospital, clinique, ordonnance, طبيب, صيدلية.
-- Housing examples: loyer, électricité, eau, internet, كراء.
-- Studies examples: livres, cours, université, scolarité.
+- Housing examples: loyer, électricité, eau, internet, كراء, électroménager, household, home goods.
+- Studies examples: livres, cours, université, scolarité, fournitures scolaires, cahier, stylo.
 
 OCR TEXT:
 ${ocrText}`;
@@ -124,7 +146,7 @@ ${ocrText}`;
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 512,
+        maxOutputTokens: 768,
         responseMimeType: 'application/json',
         responseSchema: {
           type: 'OBJECT',
@@ -135,18 +157,22 @@ ${ocrText}`;
             date: { type: 'STRING' },
             category: {
               type: 'STRING',
-              enum: [
-                'food',
-                'transport',
-                'studies',
-                'housing',
-                'leisure',
-                'health',
-                'other',
-              ],
+              enum: ALLOWED_CATEGORIES,
+            },
+            splits: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  category: { type: 'STRING', enum: ALLOWED_CATEGORIES },
+                  amount: { type: 'NUMBER' },
+                  label: { type: 'STRING' },
+                },
+                required: ['category', 'amount', 'label'],
+              },
             },
           },
-          required: ['merchant', 'amount', 'currency', 'date', 'category'],
+          required: ['merchant', 'amount', 'currency', 'date', 'category', 'splits'],
         },
       },
     });
@@ -162,19 +188,65 @@ ${ocrText}`;
       geminiResult.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '{}';
     const parsed = JSON.parse(rawText);
     const num = Number(parsed.amount);
-    const safeAmount = Number.isFinite(num) && num >= 0 ? num : 0;
-    const allowedCategories = [
-      'food',
-      'transport',
-      'studies',
-      'housing',
-      'leisure',
-      'health',
-      'other',
-    ];
-    const category = allowedCategories.includes(String(parsed.category))
+    let safeAmount = Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : 0;
+
+    // Merge and sanitize category splits
+    const mergedMap = new Map<string, { category: string; amount: number; labels: string[] }>();
+    const rawSplits: RawSplit[] = Array.isArray(parsed.splits) ? parsed.splits : [];
+
+    for (const item of rawSplits) {
+      const cat = ALLOWED_CATEGORIES.includes(String(item?.category))
+        ? String(item.category)
+        : 'other';
+      const amt = Number(item?.amount);
+      if (!Number.isFinite(amt) || amt <= 0) continue;
+      const lbl = String(item?.label ?? '').trim();
+
+      const existing = mergedMap.get(cat);
+      if (existing) {
+        existing.amount = Math.round((existing.amount + amt) * 100) / 100;
+        if (lbl && !existing.labels.includes(lbl)) {
+          existing.labels.push(lbl);
+        }
+      } else {
+        mergedMap.set(cat, {
+          category: cat,
+          amount: Math.round(amt * 100) / 100,
+          labels: lbl ? [lbl] : [],
+        });
+      }
+    }
+
+    const splits = Array.from(mergedMap.values()).map((entry) => ({
+      category: entry.category,
+      amount: entry.amount,
+      label: entry.labels.slice(0, 2).join(', '),
+    }));
+
+    // Reconcile split sum with total paid so budget math never drifts
+    if (splits.length > 0) {
+      const splitSum = Math.round(splits.reduce((acc, s) => acc + s.amount, 0) * 100) / 100;
+      if (safeAmount <= 0) {
+        safeAmount = splitSum;
+      } else if (Math.abs(safeAmount - splitSum) > 0.009) {
+        let largestIdx = 0;
+        for (let i = 1; i < splits.length; i++) {
+          if (splits[i].amount > splits[largestIdx].amount) largestIdx = i;
+        }
+        const adjusted = Math.round((splits[largestIdx].amount + (safeAmount - splitSum)) * 100) / 100;
+        if (adjusted > 0) {
+          splits[largestIdx].amount = adjusted;
+        }
+      }
+    }
+
+    let category = ALLOWED_CATEGORIES.includes(String(parsed.category))
       ? String(parsed.category)
       : 'other';
+    if (splits.length > 0 && category === 'other') {
+      const dominant = splits.reduce((best, cur) => (cur.amount > best.amount ? cur : best));
+      category = dominant.category;
+    }
 
     return Response.json(
       {
@@ -185,6 +257,7 @@ ${ocrText}`;
           : defaultCurrency,
         date: String(parsed.date ?? todayIso).trim(),
         category,
+        splits,
       },
       { headers: corsHeaders },
     );

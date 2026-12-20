@@ -46,6 +46,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   String? _error;
   Timer? _aiClassifyDebounce;
   int _classifyRequestId = 0;
+  List<ReceiptCategorySplit> _scannedSplits = const [];
+  bool _splitByCategory = false;
 
   @override
   void initState() {
@@ -338,6 +340,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     setState(() {
       _scanning = true;
       _error = null;
+      _scannedSplits = const [];
+      _splitByCategory = false;
     });
 
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
@@ -386,6 +390,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       String? category;
       DateTime? parsedDate;
       var usedCloudAi = false;
+      var convertedSplits = <ReceiptCategorySplit>[];
 
       if (aiResult != null &&
           (aiResult.amount > 0 || aiResult.merchant.isNotEmpty)) {
@@ -424,6 +429,24 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             );
           }
         }
+        if (widget.existingExpense == null && aiResult.splits.length >= 2) {
+          convertedSplits = aiResult.splits
+              .where((sp) => expenseCategories.contains(sp.category) && sp.amount > 0)
+              .map(
+                (sp) => ReceiptCategorySplit(
+                  category: sp.category,
+                  amount: double.parse(
+                    _convertReceiptAmount(
+                      rawAmount: sp.amount,
+                      detectedCurrency: detectedCur,
+                      settings: settings,
+                    ).toStringAsFixed(2),
+                  ),
+                  label: sp.label,
+                ),
+              )
+              .toList();
+        }
       } else {
         merchant = localParsed.merchant;
         rawAmount = localParsed.amount;
@@ -435,7 +458,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ? _inferCategoryFromText(merchant, settings)
                 : null);
       }
-
       double? displayAmount;
       var wasConverted = false;
       if (rawAmount != null && rawAmount > 0) {
@@ -463,8 +485,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         if (parsedDate != null) {
           _selectedDate = parsedDate;
         }
+        _scannedSplits = convertedSplits.length >= 2 ? convertedSplits : const [];
+        _splitByCategory = false;
       });
-
       final summaryParts = <String>[];
       if (merchant != null) summaryParts.add(merchant);
       if (displayAmount != null && displayAmount > 0) {
@@ -612,6 +635,43 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             isRecurring: _isRecurring,
           ),
         );
+      } else if (_splitByCategory && _scannedSplits.length >= 2) {
+        final baseNote = _noteController.text.trim();
+        final splitMads = _scannedSplits
+            .map((sp) => double.parse(settings.convertToMad(sp.amount).toStringAsFixed(2)))
+            .toList();
+        final sumMads = splitMads.fold<double>(0.0, (a, b) => a + b);
+        final diff = double.parse((amountMad - sumMads).toStringAsFixed(2));
+        if (diff.abs() > 0 && splitMads.isNotEmpty) {
+          var largestIdx = 0;
+          for (var i = 1; i < splitMads.length; i++) {
+            if (splitMads[i] > splitMads[largestIdx]) largestIdx = i;
+          }
+          final adjusted = double.parse((splitMads[largestIdx] + diff).toStringAsFixed(2));
+          if (adjusted > 0) {
+            splitMads[largestIdx] = adjusted;
+          }
+        }
+
+        for (var i = 0; i < _scannedSplits.length; i++) {
+          final sp = _scannedSplits[i];
+          final spMad = splitMads[i];
+          if (spMad <= 0) continue;
+          final catTitle = s.categoryName(sp.category);
+          final itemHint = sp.label.isNotEmpty ? sp.label : catTitle;
+          final splitDesc = baseNote.isEmpty
+              ? itemHint
+              : '$baseNote ($itemHint)';
+          await expenseProvider.addExpense(
+            description: splitDesc,
+            amountMad: spMad,
+            category: sp.category,
+            date: _selectedDate,
+            isRecurring: _isRecurring,
+          );
+        }
+        if (!mounted) return;
+        await context.read<GamificationProvider>().awardXp(10);
       } else {
         await expenseProvider.addExpense(
           description: note,
@@ -622,8 +682,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         );
         if (!mounted) return;
         await context.read<GamificationProvider>().awardXp(10);
-      }
-      if (!mounted) return;
+      }      if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not save expense: $e');
@@ -829,6 +888,158 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
                   const SizedBox(height: 14),
 
+                  if (_scannedSplits.length >= 2) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: _splitByCategory
+                              ? MizaColors.primary
+                              : outline,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: MizaColors.primary.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.call_split_rounded,
+                                  size: 18,
+                                  color: MizaColors.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      s.isFr
+                                          ? 'Ticket multi-cat\u00e9gories d\u00e9tect\u00e9'
+                                          : s.isAr
+                                              ? '\u062a\u0645 \u0627\u0643\u062a\u0634\u0627\u0641 \u0641\u0626\u0627\u062a \u0645\u062a\u0639\u062f\u062f\u0629'
+                                              : 'Multi-category receipt detected',
+                                      style: TextStyle(
+                                        color: text,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      s.isFr
+                                          ? 'Diviser en ${_scannedSplits.length} d\u00e9penses par cat\u00e9gorie'
+                                          : s.isAr
+                                              ? '\u062a\u0642\u0633\u064a\u0645 \u0625\u0644\u0649 ${_scannedSplits.length} \u0645\u0635\u0627\u0631\u064a\u0641 \u062d\u0633\u0628 \u0627\u0644\u0641\u0626\u0629'
+                                              : 'Split into ${_scannedSplits.length} category expenses',
+                                      style: TextStyle(
+                                        color: muted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch.adaptive(
+                                value: _splitByCategory,
+                                activeTrackColor: MizaColors.primary,
+                                onChanged: (val) {
+                                  setState(() {
+                                    _splitByCategory = val;
+                                    if (val) {
+                                      final sum = _scannedSplits.fold<double>(
+                                        0.0,
+                                        (acc, sp) => acc + sp.amount,
+                                      );
+                                      if (sum > 0) {
+                                        _amountController.text =
+                                            sum.toStringAsFixed(2);
+                                      }
+                                    }
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
+                          if (_splitByCategory) ...[
+                            const SizedBox(height: 12),
+                            ..._scannedSplits.map((sp) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: elevated,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _catIcon(sp.category),
+                                        size: 18,
+                                        color: MizaColors.primary,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              s.categoryName(sp.category),
+                                              style: TextStyle(
+                                                color: text,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            if (sp.label.isNotEmpty)
+                                              Text(
+                                                sp.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: muted,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        '${sp.amount.toStringAsFixed(2)} ${settings.currency}',
+                                        style: TextStyle(
+                                          color: text,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
+                  if (!_splitByCategory)
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(

@@ -59,12 +59,25 @@ class NourCloudReply {
   bool get isError => errorReason != null;
 }
 
+class ReceiptCategorySplit {
+  final String category;
+  final double amount;
+  final String label;
+
+  const ReceiptCategorySplit({
+    required this.category,
+    required this.amount,
+    this.label = '',
+  });
+}
+
 class AiReceiptResult {
   final String merchant;
   final double amount;
   final String currency;
   final String date;
   final String category;
+  final List<ReceiptCategorySplit> splits;
 
   const AiReceiptResult({
     required this.merchant,
@@ -72,9 +85,9 @@ class AiReceiptResult {
     required this.currency,
     required this.date,
     required this.category,
+    this.splits = const [],
   });
 }
-
 class CloudSyncResult {
   final bool ok;
   final String message;
@@ -770,16 +783,55 @@ class MizaCloudService {
       ).timeout(const Duration(seconds: 20));
       if (res.status != 200 || res.data is! Map) return null;
       final data = JsonMap.from(res.data as Map);
+      const allowedCats = {
+        'food',
+        'transport',
+        'studies',
+        'housing',
+        'leisure',
+        'health',
+        'other',
+      };
+      final rawSplits = data['splits'];
+      final mergedSplits = <String, ReceiptCategorySplit>{};
+      if (rawSplits is List) {
+        for (final item in rawSplits) {
+          if (item is! Map) continue;
+          final rawCat = (item['category'] ?? 'other').toString().trim().toLowerCase();
+          final cat = allowedCats.contains(rawCat) ? rawCat : 'other';
+          final amt = _parseNumber(item['amount']);
+          if (amt <= 0) continue;
+          final lbl = (item['label'] ?? '').toString().trim();
+          final existing = mergedSplits[cat];
+          if (existing != null) {
+            final combinedLabel = existing.label.isEmpty
+                ? lbl
+                : (lbl.isEmpty || existing.label.contains(lbl)
+                    ? existing.label
+                    : '${existing.label}, $lbl');
+            mergedSplits[cat] = ReceiptCategorySplit(
+              category: cat,
+              amount: double.parse((existing.amount + amt).toStringAsFixed(2)),
+              label: combinedLabel,
+            );
+          } else {
+            mergedSplits[cat] = ReceiptCategorySplit(
+              category: cat,
+              amount: double.parse(amt.toStringAsFixed(2)),
+              label: lbl,
+            );
+          }
+        }
+      }
+
       return AiReceiptResult(
         merchant: (data['merchant'] ?? '').toString().trim(),
         amount: _parseNumber(data['amount']),
         currency: (data['currency'] ?? defaultCurrency).toString(),
         date: (data['date'] ?? '').toString().trim(),
-        category: (data['category'] ?? 'other').toString(),
-      );
-    } on TimeoutException {
-      return null;
-    } catch (_) {
+        category: (data['category'] ?? 'other').toString().trim().toLowerCase(),
+        splits: mergedSplits.values.toList(),
+      );    } catch (_) {
       return null;
     }
   }
