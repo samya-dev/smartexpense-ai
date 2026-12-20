@@ -1,0 +1,46 @@
+name: smartexpense_ai
+publish_to: "none"
+description: Gamified offline-first student expense tracker in Moroccan dirhams.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  provider: ^6.1.2
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  shared_preferences: ^2.3.3
+  google_fonts: ^6.2.1
+  flutter_animate: ^4.5.0
+  http: ^1.2.2
+  csv: ^6.0.0
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+  fl_chart: ^0.70.2
+  image_picker: ^1.1.2
+  google_mlkit_text_recognition: ^0.14.0
+  supabase_flutter: ^2.8.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0   # keep whatever version is already here
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/logo/miza_ai_logo_dark.jpeg"
+  adaptive_icon_background: "#111116"
+  adaptive_icon_foreground: "assets/logo/miza_ai_logo_dark.jpeg"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+    - assets/logo/
