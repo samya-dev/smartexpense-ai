@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,6 +8,7 @@ import 'providers/budget_provider.dart';
 import 'providers/expense_provider.dart';
 import 'providers/gamification_provider.dart';
 import 'providers/settings_provider.dart';
+import 'services/local_notification_service.dart';
 import 'services/miza_cloud_service.dart';
 
 Future<void> main() async {
@@ -20,6 +21,9 @@ Future<void> main() async {
   }
   final settings = SettingsProvider();
   await settings.init();
+  await LocalNotificationService.instance.init(
+    requestPermission: settings.budgetAlertsEnabled,
+  );
 
   final budget = BudgetProvider();
   final gamification = GamificationProvider();

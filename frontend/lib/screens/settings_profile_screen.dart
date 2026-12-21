@@ -460,6 +460,7 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
     MizaStrings s,
   ) async {
     final currentConverted = settings.convertFromMad(budget.monthlyLimit);
+    final expenseProvider = context.read<ExpenseProvider>();
     final result = await showDialog<double>(
       context: context,
       builder: (_) => _EditLimitDialog(
@@ -471,7 +472,29 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
       ),
     );
     if (result != null && result > 0) {
-      await budget.setMonthlyLimit(settings.convertToMad(result));
+      final newLimitMad = settings.convertToMad(result);
+      final expenses = expenseProvider.expenses;
+      final spentMad = budget.spentThisMonth(expenses);
+      if (newLimitMad + 0.01 < spentMad) {
+        if (mounted) {
+          final minFormatted = settings.formatFromMad(spentMad, decimals: 2);
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  s.isFr
+                      ? 'Impossible : vous avez d\u00e9j\u00e0 d\u00e9pens\u00e9 $minFormatted ce mois-ci.'
+                      : s.isAr
+                          ? '\u0644\u0627 \u064a\u0645\u0643\u0646 \u062a\u0642\u0644\u064a\u0644 \u0627\u0644\u0645\u064a\u0632\u0627\u0646\u064a\u0629 \u0639\u0646 \u0627\u0644\u0645\u0635\u0631\u0648\u0641 \u0627\u0644\u062d\u0627\u0644\u064a ($minFormatted).'
+                          : 'Budget cannot be lower than already spent ($minFormatted).',
+                ),
+              ),
+            );
+        }
+        return;
+      }
+      await budget.setMonthlyLimit(newLimitMad, minAllowedMad: spentMad);
     }
   }
 

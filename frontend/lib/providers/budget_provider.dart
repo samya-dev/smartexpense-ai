@@ -220,8 +220,9 @@ class BudgetProvider extends ChangeNotifier {
   }
 
   // ---- Module 1: Monthly Budget ----
-  Future<void> setMonthlyLimit(double value) async {
-    if (value < 0) return;
+  Future<bool> setMonthlyLimit(double value, {double minAllowedMad = 0}) async {
+    if (value < 0) return false;
+    if (minAllowedMad > 0 && value + 0.01 < minAllowedMad) return false;
     monthlyLimit = value;
     final uid = _userId;
     if (uid != null) {
@@ -229,6 +230,7 @@ class BudgetProvider extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(MizaCloudService.pushMonthlyLimit(value));
+    return true;
   }
 
   Future<void> resetMonthlyLimit() async {

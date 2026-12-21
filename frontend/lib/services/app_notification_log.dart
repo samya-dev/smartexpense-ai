@@ -1,6 +1,9 @@
+﻿import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_notification_service.dart';
 
 enum NotificationChannel { alerts, goals, nourAi }
 
@@ -65,6 +68,7 @@ class MizaNotificationLog {
     required NotificationChannel channel,
     required String kind,
     bool isHighlighted = false,
+    bool pushToSystem = true,
   }) async {
     if (userId == null || userId.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
@@ -87,6 +91,18 @@ class MizaNotificationLog {
       _key(userId),
       jsonEncode(trimmed.map((event) => event.toJson()).toList()),
     );
+
+    if (pushToSystem) {
+      unawaited(
+        LocalNotificationService.instance.showFromLog(
+          userId: userId,
+          id: id,
+          title: title,
+          body: body,
+          channel: channel,
+        ),
+      );
+    }
   }
 
   static Future<List<StoredAppNotification>> load(String? userId) async {

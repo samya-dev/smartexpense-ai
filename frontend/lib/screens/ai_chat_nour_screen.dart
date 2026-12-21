@@ -775,7 +775,20 @@ class _AiChatNourScreenState extends State<AiChatNourScreen> {
     if (action.type == 'set_budget' && action.amount > 0) {
       final prev = budget.monthlyLimit;
       final newLimitMad = _toMad(action.amount, action.currency, settings);
-      await budget.setMonthlyLimit(newLimitMad);
+      final spentMad = budget.spentThisMonth(expenseProv.expenses);
+      if (newLimitMad + 0.01 < spentMad) {
+        final minFormatted = settings.formatFromMad(spentMad, decimals: 2);
+        return _ChatMessage(
+          isUser: false,
+          text: s.isFr
+              ? 'Impossible de fixer un budget inf\u00e9rieur \u00e0 vos d\u00e9penses actuelles ($minFormatted) car le cr\u00e9dit n\u2019est pas autoris\u00e9.'
+              : s.isAr
+                  ? '\u0644\u0627 \u064a\u0645\u0643\u0646 \u062a\u062d\u062f\u064a\u062f \u0645\u064a\u0632\u0627\u0646\u064a\u0629 \u0623\u0642\u0644 \u0645\u0646 \u0645\u0635\u0627\u0631\u064a\u0641\u0643 \u0627\u0644\u062d\u0627\u0644\u064a\u0629 ($minFormatted).'
+                  : 'I cannot set a monthly budget lower than what you have already spent this month ($minFormatted), as credit/overdraft is not allowed.',
+          isCloudReply: isCloudReply,
+        );
+      }
+      await budget.setMonthlyLimit(newLimitMad, minAllowedMad: spentMad);
       final newSafeDaily = budget.safeDaily(expenseProv.expenses);
       return _ChatMessage(
         isUser: false,

@@ -1380,8 +1380,33 @@ class _EditMonthlyLimitDialogState extends State<_EditMonthlyLimitDialog> {
                 double.tryParse(_controller.text.trim().replaceAll(',', '.')) ??
                     0;
             if (value > 0) {
-              await widget.budget
-                  .setMonthlyLimit(widget.settings.convertToMad(value));
+              final newLimitMad = widget.settings.convertToMad(value);
+              final expenses = context.read<ExpenseProvider>().expenses;
+              final spentMad = widget.budget.spentThisMonth(expenses);
+              if (newLimitMad + 0.01 < spentMad) {
+                if (context.mounted) {
+                  final minFormatted =
+                      widget.settings.formatFromMad(spentMad, decimals: 2);
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          widget.s.isFr
+                              ? 'Impossible : vous avez d\u00e9j\u00e0 d\u00e9pens\u00e9 $minFormatted ce mois-ci.'
+                              : widget.s.isAr
+                                  ? '\u0644\u0627 \u064a\u0645\u0643\u0646 \u062a\u0642\u0644\u064a\u0644 \u0627\u0644\u0645\u064a\u0632\u0627\u0646\u064a\u0629 \u0639\u0646 \u0627\u0644\u0645\u0635\u0631\u0648\u0641 \u0627\u0644\u062d\u0627\u0644\u064a ($minFormatted).'
+                                  : 'Budget cannot be lower than already spent ($minFormatted).',
+                        ),
+                      ),
+                    );
+                }
+                return;
+              }
+              await widget.budget.setMonthlyLimit(
+                newLimitMad,
+                minAllowedMad: spentMad,
+              );
             }
             if (context.mounted) Navigator.of(context).pop();
           },
