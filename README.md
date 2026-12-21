@@ -1,4 +1,6 @@
-# SmartExpense AI - Miza AI
+# SmartExpense AI — Miza AI
+
+**[Download Android APK (v1.0.0)](https://github.com/samya-dev/smartexpense-ai/releases/latest)**
 
 SmartExpense AI (Miza AI) is a mobile expense-tracking application for students, with MAD as the primary currency.
 
@@ -88,11 +90,11 @@ The CLI and project-specific access requirements must be configured for the sele
 
 - Onboarding and profile setup
 - Dashboard, expense list, filtering, and expense entry
-- Monthly budgets and category spending limits
+- Strict No-Credit budget engine, Safe Daily allowance, and category spending caps
 - Statistics, category breakdowns, CSV export, and sharing
 - Savings goals and gamification
-- Local Nour classification and optional authenticated cloud Nour chat
-- Receipt OCR with Google ML Kit and verification before saving
+- Nour AI financial assistant with real-time SQLite context injection, executable actions, and one-tap Undo
+- Offline receipt OCR with Google ML Kit and automatic multi-category receipt splitting
 - EN/FR/AR interface support
 - Light, dark, and system themes
 
@@ -101,13 +103,13 @@ The CLI and project-specific access requirements must be configured for the sele
 - SQLite and Supabase are not a fully bidirectional, conflict-free synchronization system.
 - Multi-device concurrent edits, deterministic conflict resolution, and offline delete reconciliation are not complete.
 - Several displayed strings remain untranslated.
-- OCR behavior depends on supported Android/iOS ML Kit integration and should be verified on target devices.
+- Planned v1.1 updates: self-service Forgot Password recovery, Arabic/handwritten receipt OCR, and Nour AI voice input.
 - Production deployments require secure Supabase configuration, appropriate secrets, backups, migration testing, and provider/API quota monitoring.
 
 ## Repository structure
 
 ```text
-smartexpense_ai_v1/
+smartexpense-ai/
 ├── frontend/                 # Flutter app, local persistence, OCR, and tests
 ├── scripts/                  # Local bootstrap and helper scripts
 └── supabase/
