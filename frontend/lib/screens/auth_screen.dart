@@ -13,6 +13,7 @@ import '../providers/gamification_provider.dart';
 import '../providers/settings_provider.dart';
 import '../repositories/local_auth_repository.dart';
 import '../services/miza_cloud_service.dart';
+import '../core/utils/error_mapper.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -530,8 +531,9 @@ class _AuthScreenState extends State<AuthScreen>
       debugPrint('Unexpected auth exception: $e');
       debugPrintStack(stackTrace: stackTrace, label: 'Auth submit');
       if (!mounted) return;
+      final lang = Localizations.localeOf(context).languageCode;
       setState(() {
-        _bannerError = '$e';
+        _bannerError = ErrorMapper.toUserMessage(e, lang: lang);
       });
     } finally {
       _slowTimer?.cancel();
@@ -668,7 +670,8 @@ class _AuthScreenState extends State<AuthScreen>
                             final mail = emailCtrl.text.trim().toLowerCase();
                             if (!_emailRegex.hasMatch(mail)) {
                               setSheetState(
-                                () => sheetError = 'Enter a valid email address.',
+                                () =>
+                                    sheetError = 'Enter a valid email address.',
                               );
                               return;
                             }
@@ -678,7 +681,8 @@ class _AuthScreenState extends State<AuthScreen>
                             });
                             try {
                               if (!codeSent) {
-                                await MizaCloudService.sendPasswordResetOtp(mail)
+                                await MizaCloudService.sendPasswordResetOtp(
+                                        mail)
                                     .timeout(const Duration(seconds: 15));
                                 setSheetState(() {
                                   codeSent = true;
@@ -698,19 +702,21 @@ class _AuthScreenState extends State<AuthScreen>
                                     'New password must be 6 to 72 characters.',
                                   );
                                 }
-                                final cloudUser =
-                                    await MizaCloudService.verifyRecoveryAndSetPassword(
+                                final cloudUser = await MizaCloudService
+                                    .verifyRecoveryAndSetPassword(
                                   email: mail,
                                   otpCode: code,
                                   newPassword: newPass,
                                 ).timeout(const Duration(seconds: 15));
                                 if (cloudUser != null) {
-                                  final metaName =
-                                      (cloudUser.userMetadata?['display_name'] ?? '')
-                                          .toString()
-                                          .trim();
+                                  final metaName = (cloudUser
+                                              .userMetadata?['display_name'] ??
+                                          '')
+                                      .toString()
+                                      .trim();
                                   final metaUsername =
-                                      (cloudUser.userMetadata?['username'] ?? '')
+                                      (cloudUser.userMetadata?['username'] ??
+                                              '')
                                           .toString()
                                           .trim();
                                   final localUser = await LocalAuthRepository
@@ -745,7 +751,9 @@ class _AuthScreenState extends State<AuthScreen>
                     child: Text(
                       busy
                           ? 'Please wait...'
-                          : (codeSent ? 'Update Password & Sign In' : 'Send Code'),
+                          : (codeSent
+                              ? 'Update Password & Sign In'
+                              : 'Send Code'),
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1123,10 +1131,12 @@ class _AuthScreenState extends State<AuthScreen>
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: MizaColors.primary.withValues(alpha: 0.14),
+                                color:
+                                    MizaColors.primary.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: MizaColors.primary.withValues(alpha: 0.4),
+                                  color:
+                                      MizaColors.primary.withValues(alpha: 0.4),
                                 ),
                               ),
                               child: Row(
@@ -1162,7 +1172,8 @@ class _AuthScreenState extends State<AuthScreen>
                                 color: MizaColors.error.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: MizaColors.error.withValues(alpha: 0.45),
+                                  color:
+                                      MizaColors.error.withValues(alpha: 0.45),
                                 ),
                               ),
                               child: Row(
@@ -1202,13 +1213,15 @@ class _AuthScreenState extends State<AuthScreen>
                                     : MizaColors.dockBg.withValues(alpha: 0.85),
                                 disabledForegroundColor:
                                     dark ? MizaColors.lightText : Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 15),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 15),
                                 shape: const StadiumBorder(),
                               ),
                               onPressed: _loading ? null : _submit,
                               child: _loading
                                   ? Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         SizedBox(
                                           width: 18,
@@ -1231,10 +1244,13 @@ class _AuthScreenState extends State<AuthScreen>
                                       ],
                                     )
                                   : Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         Text(
-                                          _isSignUp ? s.createAccount : s.signIn,
+                                          _isSignUp
+                                              ? s.createAccount
+                                              : s.signIn,
                                           style: const TextStyle(
                                             fontWeight: FontWeight.w800,
                                             fontSize: 14.5,
@@ -1282,9 +1298,8 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = active
-        ? (dark ? Colors.white : MizaColors.dockBg)
-        : Colors.transparent;
+    final bg =
+        active ? (dark ? Colors.white : MizaColors.dockBg) : Colors.transparent;
     final fg = active ? (dark ? MizaColors.lightText : Colors.white) : muted;
 
     return Material(
